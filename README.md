@@ -15,6 +15,10 @@ marifetch path/to/image.png
 ```
 Or place a default image at `~/.config/marifetch/avatar.png` and simply run `marifetch`.
 
+Open the interactive settings menu (themes, modules, default image):
+`marifetch --config`
+
+
 ## Install
 ```bash
 git clone https://github.com/odd-violinist79/Marigold-Fetch.git

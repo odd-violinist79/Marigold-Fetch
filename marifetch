@@ -1,133 +1,77 @@
 #!/usr/bin/env python3
 import os, sys, tty, termios, subprocess, shutil
+sys.path.insert(0, os.path.expanduser("~/.local/bin"))
+from marifetch_ui import THEMES, load_cfg, open_tui
 
-# --- Marigold Theme ANSI Colors ---
-MARIGOLD   = "\033[38;2;217;160;91m"
-TERRACOTTA = "\033[38;2;184;107;88m"
-IVORY      = "\033[38;2;237;228;216m"
-MUTED      = "\033[38;2;156;145;136m"
-BOLD       = "\033[1m"
-RESET      = "\033[0m"
+fg = lambda c: f"\033[38;2;{c[0]};{c[1]};{c[2]}m"
+bg = lambda c: f"\033[48;2;{c[0]};{c[1]};{c[2]}m"
 
-def get_cursor_row():
+def cursor_row():
     try:
-        fd = sys.stdin.fileno()
-        old = termios.tcgetattr(fd)
-        try:
-            tty.setraw(fd)
-            sys.stdout.write("\033[6n")
-            sys.stdout.flush()
-            resp = ""
-            while not resp.endswith("R"):
-                resp += sys.stdin.read(1)
-        finally:
-            termios.tcsetattr(fd, termios.TCSADRAIN, old)
-        return int(resp.lstrip("\033[").split(";").pop(0))
-    except Exception:
-        return 2
+        fd = sys.stdin.fileno(); old = termios.tcgetattr(fd)
+        tty.setraw(fd); sys.stdout.write("\033[6n"); sys.stdout.flush(); r = ""
+        while not r.endswith("R"): r += sys.stdin.read(1)
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        return int(r.lstrip("\033[").split(";")[0])
+    except Exception: return 2
 
-def get_os():
-    try:
-        with open("/etc/os-release") as f:
-            for line in f:
-                if line.startswith("PRETTY_NAME="):
-                    return line.split("=").pop(1).strip().strip('"')
-    except Exception:
-        pass
-    return "Arch Linux"
+def cmd(c):
+    try: return subprocess.check_output(c, stderr=subprocess.DEVNULL, text=True).strip()
+    except Exception: return ""
 
-def get_kernel():
-    return os.uname().release
+def get_cpu():
+    for l in open("/proc/cpuinfo"):
+        if l.startswith("model name"): return " ".join(l.split(":")[1].replace("(R)","").replace("(TM)","").split())[:30]
+    return "CPU"
 
-def get_uptime():
-    with open("/proc/uptime") as f:
-        secs = int(float(f.readline().split().pop(0)))
-    hrs, rem = divmod(secs, 3600)
-    mins, _ = divmod(rem, 60)
-    return f"{hrs}h {mins}m" if hrs else f"{mins}m"
+def get_gpu():
+    for l in cmd(["lspci"]).splitlines():
+        if "VGA" in l or "3D" in l:
+            g = l.split(":", 2)[2].strip()
+            return (g.split("[")[1].split("]")[0] if "[" in g else g)[:30]
+    return "GPU"
 
-def get_ram():
-    mem = {}
-    with open("/proc/meminfo") as f:
-        for line in f:
-            parts = line.split()
-            k = parts.pop(0).rstrip(":"); mem[k] = int(parts.pop(0))
-    used = (mem["MemTotal"] - mem["MemAvailable"]) / 1024 / 1024
-    total = mem["MemTotal"] / 1024 / 1024
-    return f"{used:.2f} GiB / {total:.2f} GiB"
+def run(cli_img=None):
+    c = load_cfg()
+    _, p, s, tx, mu, b = THEMES.get(c["theme"], THEMES["marigold"])
+    P, S, T, M, B, R = fg(p), fg(s), fg(tx), fg(mu), "\033[1m", "\033[0m"
+    u, h = os.getenv("USER", "user"), os.uname().nodename
+    m = c["modules"]
+    mem = {l.split()[0].rstrip(":"): int(l.split()[1]) for l in open("/proc/meminfo") if len(l.split()) > 1}
+    hrs, mins = divmod(int(float(open("/proc/uptime").read().split()[0])) // 60, 60)
+    os_name = next((l.split("=")[1].strip().strip('"') for l in open("/etc/os-release") if l.startswith("PRETTY_NAME=")), "Linux")
 
-def get_now_playing():
-    try:
-        out = subprocess.check_output(
-            ["playerctl", "metadata", "--format", "{{artist}} - {{title}}"],
-            stderr=subprocess.DEVNULL, text=True
-        ).strip()
-        return out[:34] + "..." if len(out) > 34 else out
-    except Exception:
-        return None
-
-def main():
-    args = sys.argv[1:]
-    img_path = args.pop(0) if args else os.path.expanduser("~/.config/marifetch/avatar.png")
-    img_path = os.path.expanduser(img_path)
-
-    user = os.getenv("USER", "milk")
-    host = os.uname().nodename
-    wm = os.getenv("XDG_CURRENT_DESKTOP", "Hyprland")
-    shell = os.path.basename(os.getenv("SHELL", "bash"))
-    term = os.getenv("TERM_PROGRAM", "kitty")
-
-    stats = [
-        f"{MARIGOLD}{BOLD}{user}{TERRACOTTA}@{MARIGOLD}{BOLD}{host}{RESET}",
-        f"{MUTED}{'─' * (len(user) + len(host) + 1)}{RESET}",
-        f"{MARIGOLD}  OS      {MUTED}│ {IVORY}{get_os()}{RESET}",
-        f"{TERRACOTTA}  Kernel  {MUTED}│ {IVORY}{get_kernel()}{RESET}",
-        f"{MARIGOLD}  WM      {MUTED}│ {IVORY}{wm}{RESET}",
-        f"{TERRACOTTA}  Term    {MUTED}│ {IVORY}{term} ({shell}){RESET}",
-        f"{MARIGOLD}  Uptime  {MUTED}│ {IVORY}{get_uptime()}{RESET}",
-        f"{TERRACOTTA}  Memory  {MUTED}│ {IVORY}{get_ram()}{RESET}",
+    stats = [f"{P}{B}{u}{S}@{P}{B}{h}{R}", f"{M}{'-'*(len(u)+len(h)+1)}{R}"]
+    info = [
+        ("os", P, "OS      ", os_name), ("kernel", S, "Kernel  ", os.uname().release),
+        ("cpu", P, "CPU     ", get_cpu()), ("gpu", S, "GPU     ", get_gpu()),
+        ("wm", P, "WM      ", os.getenv("XDG_CURRENT_DESKTOP", "Hyprland")),
+        ("term", S, "Term    ", f"{os.getenv('TERM_PROGRAM','kitty')} ({os.path.basename(os.getenv('SHELL','bash'))})"),
+        ("uptime", P, "Uptime  ", f"{hrs}h {mins}m" if hrs else f"{mins}m"),
+        ("memory", S, "Memory  ", f"{(mem['MemTotal']-mem['MemAvailable'])/1048576:.2f} GiB / {mem['MemTotal']/1048576:.2f} GiB"),
     ]
+    for k, col, lbl, val in info:
+        if m.get(k): stats.append(f"{col}{lbl}{M}| {T}{val}{R}")
+    song = cmd(["playerctl", "metadata", "--format", "{{artist}} - {{title}}"])
+    if m.get("music") and song: stats.append(f"{P}Music   {M}| {T}{song[:32]}{R}")
+    stats.extend(["", f"{bg(b)}   {bg(s)}   {bg(p)}   {bg(tx)}   {bg(mu)}   {R}"])
 
-    song = get_now_playing()
-    if song:
-        stats.append(f"{MARIGOLD}  Music   {MUTED}│ {IVORY}{song}{RESET}")
-
-    swatches = (
-        "\033[48;2;28;25;24m   "
-        "\033[48;2;184;107;88m   "
-        "\033[48;2;217;160;91m   "
-        "\033[48;2;237;228;216m   "
-        "\033[48;2;156;145;136m   " + RESET
-    )
-    stats.extend(["", swatches])
-
-    img_w = 22
-    img_h = len(stats)
-    has_img = os.path.isfile(img_path) and shutil.which("kitten")
-
+    img = os.path.expanduser((cli_img or c["image_path"]).replace("~/home/", "/home/"))
+    w, ht = c["image_width"], max(len(stats), 6)
+    has_img = (c["show_image"] or bool(cli_img)) and os.path.isfile(img) and shutil.which("kitten")
     print()
     if has_img:
-        # Reserve space first so terminal scrolls cleanly if near bottom
-        sys.stdout.write("\n" * img_h)
-        sys.stdout.write(f"\033[{img_h}A")
-        sys.stdout.flush()
-        row = get_cursor_row()
-        subprocess.run([
-            "kitten", "icat", "--align", "left",
-            f"--place={img_w}x{img_h}@2x{row - 1}", img_path
-        ])
-        pad = " " * (img_w + 4)
-    else:
-        pad = "  "
-
+        sys.stdout.write("\n" * ht + f"\033[{ht}A"); sys.stdout.flush()
+        subprocess.run(["kitten", "icat", "--align", "left", f"--place={w}x{ht}@2x{cursor_row()-1}", img])
+    pad = " " * (w + 4 if has_img else 2)
     for i, line in enumerate(stats):
-        if has_img and i == len(stats) - 1:
-            badge = f"  {MARIGOLD} {BOLD}Marigold-Fetch{RESET}"
-            left = badge + " " * (img_w + 4 - 18)
-            print(f"{left}{line}")
+        if has_img and c["show_badge"] and i == len(stats) - 1:
+            print(f"  {P}{B}Marigold-Fetch{R}{' ' * max(1, w - 12)}{line}")
         else:
             print(f"{pad}{line}")
     print()
 
-if __name__ == "__main__":
-    main()
+if len(sys.argv) > 1 and sys.argv[1] in ("--config", "-c", "config"):
+    if open_tui(): run()
+else:
+    run(sys.argv[1] if len(sys.argv) > 1 else None)

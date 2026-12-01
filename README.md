@@ -19,5 +19,5 @@ Or place a default image at `~/.config/marifetch/avatar.png` and simply run `mar
 ```bash
 git clone https://github.com/odd-violinist79/Marigold-Fetch.git
 cd Marigold-Fetch
-install -Dm755 marifetch ~/.local/bin/marifetch
+install -Dm755 marifetch marifetch_ui.py ~/.local/bin/
 ```

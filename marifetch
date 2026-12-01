@@ -120,8 +120,13 @@ def main():
     else:
         pad = "  "
 
-    for line in stats:
-        print(f"{pad}{line}")
+    for i, line in enumerate(stats):
+        if has_img and i == len(stats) - 1:
+            badge = f"  {MARIGOLD} {BOLD}Marigold-Fetch{RESET}"
+            left = badge + " " * (img_w + 4 - 18)
+            print(f"{left}{line}")
+        else:
+            print(f"{pad}{line}")
     print()
 
 if __name__ == "__main__":

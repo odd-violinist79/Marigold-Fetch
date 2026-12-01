@@ -4,6 +4,7 @@ A lightweight, custom system info fetcher for **Kitty + Hyprland** written in Py
 
 ## Screenshots
 <img width="1920" height="1080" alt="2026-12-01_18-43-37" src="https://github.com/user-attachments/assets/e59f9b51-d084-42bd-99e8-c0f51c32a937" />
+
 <img width="1920" height="1080" alt="2026-12-01_18-43-33" src="https://github.com/user-attachments/assets/14042f83-7f33-4e31-a957-77954521a96e" />
 
 
